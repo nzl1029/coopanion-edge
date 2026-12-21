@@ -1,0 +1,21 @@
+{
+  "name": "coopanion-edge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stateless Edge World Host, ProxyWorldHost, Local BFF Gateway and offline setup UI for Coopanion",
+  "main": "./src/entry.ts",
+  "exports": {
+    ".": "./src/entry.ts",
+    "./protocol": "./src/protocol.ts",
+    "./outbox": "./src/outbox.ts",
+    "./config-split": "./src/config-split.ts",
+    "./proxy-host": "./src/proxy-host.ts",
+    "./ws-client": "./src/ws-client.ts",
+    "./bff": "./src/bff.ts",
+    "./lan-direct": "./src/lan-direct.ts"
+  },
+  "dependencies": {
+    "ws": "^8.21.3"
+  }
+}

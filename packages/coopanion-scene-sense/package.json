@@ -1,0 +1,13 @@
+{
+  "name": "coopanion-scene-sense",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "description": "Optional official plugin exposing pet_look_around to let the model inspect visible desktop scenes without bloating the base System Prefix.",
+  "cortico": {
+    "kind": "world",
+    "id": "scene-sense",
+    "label": "Scene Sense"
+  }
+}

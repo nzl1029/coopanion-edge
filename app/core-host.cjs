@@ -46,13 +46,17 @@ const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
  */
 const EXTENSIONS_WAIT_MS = 65_000;
 
-/** The Core's entry and the file `--import tsx` loads. */
-const startFiles = (appRoot) => [join(appRoot, 'core', 'boot.ts'), join(appRoot, ...TSX_ENTRY)];
+/** The Core's entry (or Edge entry when COOPANION_MODE=edge) and the file `--import tsx` loads. */
+const entryFile = (appRoot, env) =>
+  env?.COOPANION_MODE === 'edge'
+    ? join(appRoot, 'packages', 'coopanion-edge', 'src', 'entry.ts')
+    : join(appRoot, 'core', 'boot.ts');
+const startFiles = (appRoot, env) => [entryFile(appRoot, env), join(appRoot, ...TSX_ENTRY)];
 
 /** The app process's arguments and parent PID, and whether the Core's entry and tsx exist, as a line for core.log. */
-function startDiagnostics(appRoot) {
+function startDiagnostics(appRoot, env) {
   const on = (file) => `${file} ${existsSync(file) ? 'exists' : 'missing'}`;
-  return `exited before ready; app argv ${JSON.stringify(process.argv.slice(1))}, ppid ${process.ppid}; ${startFiles(appRoot).map(on).join('; ')}\n`;
+  return `exited before ready; app argv ${JSON.stringify(process.argv.slice(1))}, ppid ${process.ppid}; ${startFiles(appRoot, env).map(on).join('; ')}\n`;
 }
 
 class CoreHost extends EventEmitter {
@@ -88,17 +92,23 @@ class CoreHost extends EventEmitter {
     if (this.child || this.stopping) return;
     if (this.state === 'failed') { this.crashes = []; this.missingModuleExits = 0; }
     mkdirSync(this.opts.logDir, { recursive: true });
-    const logFile = join(this.opts.logDir, 'core.log');
-    if (existsSync(logFile) && statSync(logFile).size > LOG_ROTATE_BYTES) renameSync(logFile, join(this.opts.logDir, 'core.old.log'));
+    const isEdge = this.opts.env?.COOPANION_MODE === 'edge';
+    const logFile = join(this.opts.logDir, isEdge ? 'edge.log' : 'core.log');
+    if (existsSync(logFile) && statSync(logFile).size > LOG_ROTATE_BYTES) renameSync(logFile, join(this.opts.logDir, isEdge ? 'edge.old.log' : 'core.old.log'));
     const log = createWriteStream(logFile, { flags: 'a' });
     this.log = log;
-    log.write(`\n===== ${new Date().toISOString()} start =====\n${proxySource(this.opts.env)}\n`);
-    const child = fork(join(this.opts.appRoot, 'core', 'boot.ts'), [], {
+    log.write(`\n===== ${new Date().toISOString()} start (${isEdge ? 'edge' : 'core'}) =====\n${proxySource(this.opts.env)}\n`);
+    const child = fork(entryFile(this.opts.appRoot, this.opts.env), [], {
       cwd: this.opts.appRoot,
       // --use-system-ca: TLS trusts the operating system's certificate store as well as Node's bundled one;
       // --expose-gc: the desktop-pet World frees a speech model as soon as it stops it (its src/asr/sherpa.ts)
       execArgv: ['--use-env-proxy', '--use-system-ca', '--expose-gc', '--import', 'tsx'],
-      env: coreEnvironment({ ...this.opts.env, ...(this.unexpectedExit === null ? {} : { COOPANION_CORE_EXIT: String(this.unexpectedExit) }) }),
+      env: coreEnvironment({
+        ...this.opts.env,
+        COOPANION_LOG_FILE: logFile,
+        ...(isEdge ? { COOPANION_SAFE_STORAGE: '1' } : {}),
+        ...(this.unexpectedExit === null ? {} : { COOPANION_CORE_EXIT: String(this.unexpectedExit) }),
+      }),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     this.unexpectedExit = null;
@@ -158,12 +168,32 @@ class CoreHost extends EventEmitter {
         this.emit('update-install');
       } else if (msg?.type === 'companion:releases') {
         this.emit('releases');
+      } else if (msg?.type === 'edge:confirm-world-install' && typeof msg.id === 'string') {
+        this.emit('edge:confirm-world-install', msg, (reply) => {
+          try { child.send({ type: 'edge:confirm-world-install-reply', id: msg.id, ...reply }); } catch { /* channel closing */ }
+        });
+      } else if (msg?.type === 'edge:confirm-fx-js-tofu' && typeof msg.id === 'string') {
+        this.emit('edge:confirm-fx-js-tofu', msg, (reply) => {
+          try { child.send({ type: 'edge:confirm-fx-js-tofu-reply', id: msg.id, ...reply }); } catch { /* channel closing */ }
+        });
+      } else if (msg?.type === 'edge:pick-path' && typeof msg.id === 'string') {
+        this.emit('edge:pick-path', msg, (reply) => {
+          try { child.send({ type: 'edge:pick-path-reply', id: msg.id, ...reply }); } catch { /* channel closing */ }
+        });
+      } else if (msg?.type === 'edge:safe-storage-encrypt' && typeof msg.id === 'string') {
+        this.emit('edge:safe-storage-encrypt', msg, (reply) => {
+          try { child.send({ type: 'edge:safe-storage-encrypt-reply', id: msg.id, ...reply }); } catch { /* channel closing */ }
+        });
+      } else if (msg?.type === 'edge:safe-storage-decrypt' && typeof msg.id === 'string') {
+        this.emit('edge:safe-storage-decrypt', msg, (reply) => {
+          try { child.send({ type: 'edge:safe-storage-decrypt-reply', id: msg.id, ...reply }); } catch { /* channel closing */ }
+        });
       } else if (msg?.type === 'companion:browse' && typeof msg.url === 'string') {
         this.emit('browse', msg.url);
       }
     });
     const exited = (code, signal, startFailed) => {
-      if (startFailed) log.write(startDiagnostics(this.opts.appRoot));
+      if (startFailed) log.write(startDiagnostics(this.opts.appRoot, this.opts.env));
       log.end(`===== exit ${code} =====\n`);
       if (this.child !== child) return;
       this.child = null;
@@ -200,7 +230,7 @@ class CoreHost extends EventEmitter {
         }
         this.state = 'failed';
         // app files still missing after every wait: the install was cut short, and only installing again restores them
-        const incomplete = startFiles(this.opts.appRoot).some((file) => !existsSync(file));
+        const incomplete = startFiles(this.opts.appRoot, this.opts.env).some((file) => !existsSync(file));
         this.emit('state', this.state, incomplete ? { kind: 'incomplete', logFile } : { kind: 'failed', times: this.missingModuleExits + 1, code, logFile });
         return;
       }

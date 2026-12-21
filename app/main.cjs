@@ -38,7 +38,7 @@
  * system's, handed to the Core as `COOPANION_SYSTEM_LANGUAGE`. The settings window's preload keeps the
  * console in the app language (`settings-preload.cjs`).
  */
-const { app, crashReporter, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, crashReporter, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, safeStorage, screen, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const http = require('node:http');
 const { Readable } = require('node:stream');
@@ -72,9 +72,13 @@ const WINDOW_ICON = join(ICONS, process.platform === 'win32' ? 'icon.ico' : 'ico
  * The AppUserModelID, by which Windows groups taskbar buttons and picks their icon: electron-builder.yml's appId for
  * a packaged build, an id of its own for a run from source, which would otherwise lend the installed app electron.exe's icon.
  */
-const APP_ID = app.isPackaged ? 'ai.pal.coopanion' : 'ai.pal.coopanion.dev';
-/** The build's channel and, for `steam`, its Steam app id (see the module header). */
 const BUILD = JSON.parse(readTextFile(join(APP_ROOT, 'package.json'))).coopanion ?? {};
+if (BUILD.mode === 'edge' && !process.env.COOPANION_MODE) {
+  process.env.COOPANION_MODE = 'edge';
+}
+const APP_ID = app.isPackaged
+  ? (BUILD.mode === 'edge' ? 'ai.pal.coopanion.edge' : 'ai.pal.coopanion')
+  : 'ai.pal.coopanion.dev';
 const STEAM = BUILD.channel === 'steam';
 const PORTABLE = BUILD.channel === 'portable';
 const PET_HOST = process.argv.includes('--pet-host');
@@ -334,8 +338,9 @@ let language = 'en';
 const T = () => textOf(language);
 
 const consoleUrl = (path = '') => (core.port ? `http://127.0.0.1:${core.port}/${path}` : null);
-/** The settings window's page; `path` is a hash route such as `#/dress`. */
-const settingsUrl = (path = '') => consoleUrl(`coopanion/${path}`);
+/** The settings window's page; `path` is a hash route such as `#/dress`, or `/edge/...` in Edge mode. */
+const settingsUrl = (path = '') =>
+  path.startsWith('/edge/') ? consoleUrl(path.slice(1)) : consoleUrl(`coopanion/${path}`);
 
 /**
  * The settings window lives in a session of its own (SETTINGS_PARTITION), and serveWindow answers every
@@ -383,7 +388,11 @@ async function serveWindow(request) {
   const from = request.referrer ? new URL(request.referrer).origin : null;
   if (url.origin === coreOrigin()) {
     if (url.pathname.startsWith(WINDOW_PREFIX)) return windowFile(url);
+    if (request.method === 'GET' && url.pathname === '/edge/diag') {
+      return forward(request, url, coreOrigin());
+    }
     if (from !== coreOrigin()) return refused();
+    if (url.pathname.startsWith('/edge/')) return forward(request, url, from);
     // a shutdown the console asked for is not a crash
     if (request.method === 'POST' && url.pathname === '/api/run/shutdown') {
       core.expectStop();
@@ -439,14 +448,24 @@ function forward(request, url, origin) {
 
 /** The latest Coopanion release, for the update status in the settings window's title bar. */
 const RELEASE_CHECK = 'https://api.github.com/repos/Pal-AI-Lab/Coopanion/releases/latest';
+const EFFECTIVE_RELEASE_CHECK = (() => {
+  const m = typeof BUILD.releasesUrl === 'string'
+    ? BUILD.releasesUrl.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases(?:\/|$)/i)
+    : null;
+  return m ? `https://api.github.com/repos/${m[1]}/${m[2]}/releases/latest` : RELEASE_CHECK;
+})();
 /** Images of the extension market: package icons and screenshots of the official index, and GitHub avatars. */
 const MARKET_IMAGES = ['https://raw.githubusercontent.com/Pal-AI-Lab/cortico-extensions/', 'https://avatars.githubusercontent.com/'];
 const isLocal = (url) => /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//.test(url);
 /** Requests of the settings session leave the machine only for the release check and the market's images. */
 function keepRemoteOut(ses) {
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, answer) => {
+    if (details.url === RELEASE_CHECK && EFFECTIVE_RELEASE_CHECK !== RELEASE_CHECK) {
+      answer({ redirectURL: EFFECTIVE_RELEASE_CHECK });
+      return;
+    }
     const marketImage = details.resourceType === 'image' && MARKET_IMAGES.some((prefix) => details.url.startsWith(prefix));
-    answer({ cancel: !(isLocal(details.url) || details.url === RELEASE_CHECK || marketImage) });
+    answer({ cancel: !(isLocal(details.url) || details.url === EFFECTIVE_RELEASE_CHECK || marketImage) });
   });
 }
 
@@ -630,6 +649,8 @@ async function togglePet() {
 core.on('pet-shown', (shown) => { petOnDesktop = shown; refreshTray(); });
 core.on('click-through', (on) => { if (on !== clickThrough) { clickThrough = on; refreshTray(); } });
 
+require('./edge-ipc.cjs').registerEdgeIpc({ core, dialog, safeStorage, getSettingsWindow: () => settings });
+
 function trayItems() {
   const t = T(), running = core.state === 'running';
   return [
@@ -717,14 +738,15 @@ core.on('update-install', () => {
   restartAfterUpdate = true;
   app.quit();
 });
-core.on('releases', () => void shell.openExternal(RELEASES_URL));
+const EFFECTIVE_RELEASES_URL = typeof BUILD.releasesUrl === 'string' && BUILD.releasesUrl ? BUILD.releasesUrl : RELEASES_URL;
+core.on('releases', () => void shell.openExternal(EFFECTIVE_RELEASES_URL));
 // the ChatGPT sign-in page the introduction sends to the system browser; no other address is opened
 core.on('browse', (url) => { if (url.startsWith('https://auth.openai.com/')) void shell.openExternal(url); });
 core.on('state', (state, exit) => {
   if (!exit) return;
   const detail = exit.kind === 'locked' ? T().coreLocked(exit.pid, exit.file)
     : exit.kind === 'ports-busy' ? T().corePortsBusy(exit.from, exit.to)
-      : exit.kind === 'incomplete' ? T().coreIncomplete(RELEASES_URL, exit.logFile)
+      : exit.kind === 'incomplete' ? T().coreIncomplete(EFFECTIVE_RELEASES_URL, exit.logFile)
         : exit.kind === 'failed' ? T().coreFailed(exit.times, exit.code, exit.logFile) : T().coreRestarting(exit.code);
   if (Notification.isSupported()) new Notification({ title: 'Coopanion', body: detail, icon: WINDOW_ICON }).show();
   if (state === 'failed') dialog.showErrorBox('Coopanion', detail);

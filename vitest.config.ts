@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 /** `cortico/*` resolves to the vendored Cortico sources, as tsconfig.json says. */
 const CORTICO_SRC = fileURLToPath(new URL('./vendor/cortico/src/', import.meta.url));
@@ -11,6 +11,8 @@ export default defineConfig({
   test: {
     setupFiles: ['tests/setup/jsdom-storage.ts'],
     include: ['tests/**/*.test.{ts,js}', 'packages/cortico-provider-coo/tests/**/*.test.ts'],
+    // edge-contract.test.ts uses node:test (run via `pnpm run test:edge`), not vitest.
+    exclude: [...configDefaults.exclude, '**/tests/edge-contract.test.ts'],
     env: { CORTICO_LANGUAGE: 'zh' },
     testTimeout: 20000,
     // a busy Windows runner takes longer than the 1 s default to reach what a poll waits for

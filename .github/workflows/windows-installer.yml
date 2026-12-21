@@ -2,6 +2,7 @@ name: windows installer
 
 on:
   pull_request:
+    branches: [main]
     paths:
       - 'installer/**'
       - 'app/main.cjs'
@@ -9,10 +10,14 @@ on:
       - 'app/data-dir.cjs'
       - 'app/installer-events.cjs'
       - 'scripts/pack.ts'
+      - 'scripts/pack-edge.ts'
+      - 'scripts/pack-edge-installer.ts'
+      - 'scripts/stage-edge.ts'
       - 'scripts/windows-installer-manifest.cjs'
       - 'tests/windows-installer.ps1'
       - 'tests/boot-installed-core.cjs'
       - 'electron-builder.yml'
+      - 'electron-builder.edge.yml'
       - '.github/workflows/windows-installer.yml'
 
 permissions:
@@ -36,14 +41,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:installer
+      - run: pnpm run build:edge:installer
         env:
           PACK_ARCH: ${{ matrix.arch }}
+          COOPANION_UPDATE_OWNER: ${{ github.repository_owner }}
+          COOPANION_UPDATE_REPO: ${{ github.event.repository.name }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-installer-${{ matrix.arch }}
-          path: dist/Coopanion-Setup-*.exe
+          path: dist-edge/Coopanion-Edge-Setup-*.exe
           if-no-files-found: error
 
   exercise:
@@ -67,4 +74,4 @@ jobs:
           path: packed
       - name: Exercise installation, rollback, and recovery
         shell: pwsh
-        run: ./tests/windows-installer.ps1 -Setup (Get-Item packed/Coopanion-Setup-*.exe).FullName -Arch ${{ matrix.arch }}
+        run: ./tests/windows-installer.ps1 -Setup (Get-Item packed/Coopanion-Edge-Setup-*.exe).FullName -Arch ${{ matrix.arch }}

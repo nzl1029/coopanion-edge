@@ -6,9 +6,10 @@ name: release
 # is published. The portable zips are updated by hand, so they stay out of latest.yml and latest-arm64.yml.
 # Once the repository has the Steam variable and secrets (docs/STEAM.md), the same tag also builds the Steam
 # version for Windows and uploads it to the Steam branch `staging`; it goes to everyone when set live in Steamworks.
+# Disabled automatic upstream `v*` release trigger on Coopanion Edge fork;
+# use `.github/workflows/release-edge.yml` (`edge-v*` tags) to publish Coopanion Edge.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read

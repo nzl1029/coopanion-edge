@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,6 +34,13 @@ jobs:
       - run: pnpm run test
       - run: pnpm run typecheck:worlds
       - run: pnpm run test:worlds
+      - run: pnpm run typecheck:edge
+      - run: pnpm run test:edge
+      - run: pnpm run pack:edge
+      - if: runner.os == 'Windows'
+        run: pnpm run test:fx-ci
+      - if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum pnpm run test:fx-ci
       # the one end-to-end file that needs no input method installed; it presses keys and writes the runner's clipboard
       - if: runner.os == 'Windows'
         run: pnpm run test:cua-e2e tests/cua/e2e/paste.test.ts

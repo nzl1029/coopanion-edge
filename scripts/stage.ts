@@ -76,6 +76,12 @@ const pet = join(ROOT, 'packages', 'cortico-world-desktop-pet');
 const panel = spawnSync(process.execPath, [join(pet, 'scripts', 'build-webui.mjs')], { cwd: pet, stdio: 'inherit' });
 if (panel.status !== 0) process.exit(panel.status ?? 1);
 
+const remoteHub = join(ROOT, 'packages', 'cortico-world-remote-hub');
+if (existsSync(join(remoteHub, 'scripts', 'build-webui.mjs'))) {
+  const hubPanel = spawnSync(process.execPath, [join(remoteHub, 'scripts', 'build-webui.mjs')], { cwd: remoteHub, stdio: 'inherit' });
+  if (hubPanel.status !== 0) process.exit(hubPanel.status ?? 1);
+}
+
 const esbuild = await import('esbuild');
 const PANELS_OUT = join(ROOT, 'build', 'panels', 'coopanion');
 rmSync(PANELS_OUT, { recursive: true, force: true });

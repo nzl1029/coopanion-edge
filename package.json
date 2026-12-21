@@ -25,11 +25,22 @@
     "typecheck": "tsc --noEmit",
     "typecheck:web": "tsc -p tsconfig.web.json",
     "test:worlds": "vitest run --config vitest.worlds.config.ts",
-    "typecheck:worlds": "tsc -p tsconfig.worlds.json"
+    "typecheck:worlds": "tsc -p tsconfig.worlds.json",
+    "start:cloud": "node --import tsx deploy/boot-cloud.ts",
+    "init:cloud-token": "node deploy/init-admin-token.mjs",
+    "dev:edge": "tsx scripts/stage-edge.ts && node -e \"const {spawnSync}=require('node:child_process');const r=spawnSync('electron',['.'],{stdio:'inherit',env:{...process.env,COOPANION_MODE:'edge'},shell:process.platform==='win32'});process.exit(r.status??1)\"",
+    "build:edge": "tsx scripts/stage-edge.ts",
+    "pack:edge": "tsx scripts/stage-edge.ts && tsx scripts/pack-edge.ts",
+    "build:edge:installer": "tsx scripts/stage-edge.ts && tsx scripts/pack-edge.ts && tsx scripts/pack-edge-installer.ts",
+    "typecheck:edge": "tsc -p tsconfig.edge.json",
+    "test:edge": "tsx --test tests/edge-contract.test.ts",
+    "test:fx-ci": "node packages/coopanion-fx-lab/cli.mjs --ci"
   },
   "dependencies": {
+    "coopanion-edge": "workspace:*",
     "cortico-provider-coo": "workspace:*",
     "cortico-world-desktop-pet": "workspace:*",
+    "cortico-world-remote-hub": "workspace:*",
     "electron-updater": "^6.8.9",
     "express": "^4.22.3",
     "pnpm": "11.28.6",

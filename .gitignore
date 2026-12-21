@@ -1,7 +1,11 @@
 node_modules/
 build/
 dist/
+dist-edge/
 scratch/
 *.log
 promo/assets/bgm.mp3
 packages/cortico-world-desktop-pet/scripts/speech-bank/.cache/
+.mcp-trash/
+packages/cortico-world-desktop-pets/
+start-edge.bat

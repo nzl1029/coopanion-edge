@@ -1,0 +1,185 @@
+name: release-edge
+
+# Pushing a tag `edge-v*` (or running manually via workflow_dispatch) on your Fork
+# builds the Coopanion Edge installers across Windows (x64/arm64 NSIS + portable zip),
+# macOS (arm64/x64 dmg + zip), and Linux (x64 AppImage + deb), with electron-updater
+# pointing to YOUR Fork's GitHub Releases, and publishes them with combined SHA256SUMS.txt.
+on:
+  push:
+    tags: ['edge-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (leave empty to auto-use edge-v<package.json version>)'
+        required: false
+        type: string
+      platform:
+        description: 'Target platform to build'
+        required: false
+        default: 'windows'
+        type: choice
+        options:
+          - windows
+          - all
+          - linux
+          - macos
+      prerelease:
+        description: 'Publish as GitHub Pre-release'
+        required: false
+        default: true
+        type: boolean
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. edge-v0.2.28)'
+        required: true
+        type: string
+      platform:
+        description: 'Target platform to build'
+        required: false
+        default: 'windows'
+        type: string
+      prerelease:
+        description: 'Publish as GitHub Pre-release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      tag_name: ${{ steps.set-matrix.outputs.tag_name }}
+    steps:
+      - if: ${{ inputs.tag == '' && github.event_name != 'push' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: set-matrix
+        env:
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            let tag = (process.env.INPUT_TAG || "").trim();
+            if (!tag) {
+              if (process.env.EVENT_NAME === "push") {
+                tag = (process.env.GITHUB_REF_NAME || "").trim();
+              } else {
+                const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+                const ver = String(pkg.version || "").trim();
+                if (!ver) throw new Error("package.json version is empty");
+                tag = "edge-v" + ver.replace(/^v/, "");
+              }
+            }
+            const all = [
+              { os: "windows-latest", arch: "x64", files: "dist-edge/Coopanion-Edge-Setup-*.exe dist-edge/Coopanion-Edge-Setup-*.exe.blockmap dist-edge/latest.yml" },
+              { os: "windows-latest", arch: "x64", channel: "portable", files: "dist-edge/Coopanion-Edge-*-win-x64-portable.zip" },
+              { os: "windows-latest", arch: "arm64", files: "dist-edge/Coopanion-Edge-Setup-*-arm64.exe dist-edge/Coopanion-Edge-Setup-*-arm64.exe.blockmap dist-edge/latest-arm64.yml" },
+              { os: "windows-latest", arch: "arm64", channel: "portable", files: "dist-edge/Coopanion-Edge-*-win-arm64-portable.zip" },
+              { os: "macos-latest", arch: "arm64", files: "dist-edge/Coopanion-Edge-*-mac-arm64.dmg dist-edge/Coopanion-Edge-*-mac-arm64.zip" },
+              { os: "macos-latest", arch: "x64", files: "dist-edge/Coopanion-Edge-*-mac-x64.dmg dist-edge/Coopanion-Edge-*-mac-x64.zip" },
+              { os: "ubuntu-latest", arch: "x64", files: "dist-edge/Coopanion-Edge-*-linux-x64.AppImage dist-edge/Coopanion-Edge-*-linux-x64.deb dist-edge/latest-linux.yml" },
+            ];
+            const rawInput = (process.env.INPUT_PLATFORM || "").trim().toLowerCase();
+            let p = rawInput || "windows";
+            if (!rawInput) {
+              if (tag.endsWith("-linux")) p = "linux";
+              else if (tag.endsWith("-windows")) p = "windows";
+              else if (tag.endsWith("-macos")) p = "macos";
+            }
+            const osMap = { linux: "ubuntu-latest", windows: "windows-latest", macos: "macos-latest" };
+            const include = osMap[p] ? all.filter((x) => x.os === osMap[p]) : all;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + JSON.stringify({ include }) + "\n");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "tag_name=" + tag + "\n");
+          '
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'workflow_call' && inputs.tag || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.channel != 'portable'
+        run: pnpm run build:edge
+      - if: matrix.channel != 'portable'
+        run: pnpm run typecheck:edge
+      - if: matrix.channel != 'portable'
+        run: pnpm run test:edge
+      - run: pnpm run build:edge:installer
+        env:
+          PACK_ARCH: ${{ matrix.arch }}
+          COOPANION_CHANNEL: ${{ matrix.channel }}
+          COOPANION_UPDATE_OWNER: ${{ github.repository_owner }}
+          COOPANION_UPDATE_REPO: ${{ github.event.repository.name }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Collect Edge installers
+        shell: bash
+        run: |
+          mkdir -p release-edge-artifacts
+          cp ${{ matrix.files }} release-edge-artifacts/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: edge-installers-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.channel || 'github' }}
+          path: release-edge-artifacts/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: edge-installers-*
+          merge-multiple: true
+          path: release-edge-artifacts
+      - name: Generate combined SHA256SUMS and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          TARGET_SHA: ${{ github.sha }}
+          PRERELEASE: ${{ github.event_name == 'push' && 'true' || inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd release-edge-artifacts
+          shopt -s nullglob
+          installers=(*.exe *.zip *.dmg *.AppImage *.deb)
+          test "${#installers[@]}" -gt 0
+          sha256sum "${installers[@]}" > SHA256SUMS.txt
+          cd ..
+          PRE_FLAGS=()
+          if [ "${PRERELEASE:-true}" != "false" ]; then
+            PRE_FLAGS+=(--prerelease)
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-edge-artifacts/* --clobber
+          else
+            DISPLAY_VERSION="${TAG_NAME#edge-}"
+            gh release create "$TAG_NAME" release-edge-artifacts/* \
+              --target "$TARGET_SHA" \
+              --title "Coopanion Edge $DISPLAY_VERSION" \
+              --generate-notes \
+              "${PRE_FLAGS[@]}"
+          fi

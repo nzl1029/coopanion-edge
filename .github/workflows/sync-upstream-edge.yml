@@ -1,0 +1,203 @@
+name: sync-upstream-edge
+
+# Periodically checks Pal-AI-Lab/Coopanion for new releases, merges the upstream
+# release tag into this repository's branch, runs the Edge verification gates
+# (typecheck:edge, test:edge, pack:edge), and — only if every gate passes —
+# pushes the updated branch + `edge-v<version>` tag and invokes release-edge.yml
+# to build and publish installers automatically.
+on:
+  schedule:
+    - cron: '0 2 * * *' # Daily at 02:00 UTC (10:00 CST)
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Upstream release tag to sync (leave empty for latest release)'
+        required: false
+        type: string
+      target_branch:
+        description: 'Target branch to merge into (defaults to repository default branch)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Verify merge and gates only without pushing or releasing'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-upstream-edge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.result.outputs.should_release }}
+      release_tag: ${{ steps.result.outputs.release_tag }}
+    steps:
+      - name: Resolve target branch and upstream release tag
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+          INPUT_BRANCH: ${{ inputs.target_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          TARGET_BRANCH="${INPUT_BRANCH:-$DEFAULT_BRANCH}"
+          if [ -n "$INPUT_TAG" ]; then
+            UPSTREAM_TAG="$INPUT_TAG"
+          else
+            UPSTREAM_TAG="$(gh api repos/Pal-AI-Lab/Coopanion/releases/latest --jq '.tag_name')"
+          fi
+          if [ -z "$UPSTREAM_TAG" ] || [ "$UPSTREAM_TAG" = "null" ]; then
+            echo "Could not resolve upstream release tag" >&2
+            exit 1
+          fi
+          VERSION="${UPSTREAM_TAG#v}"
+          EDGE_TAG="edge-v${VERSION}"
+          echo "target_branch=${TARGET_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "upstream_tag=${UPSTREAM_TAG}" >> "$GITHUB_OUTPUT"
+          echo "edge_tag=${EDGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: target_branch=${TARGET_BRANCH}, upstream_tag=${UPSTREAM_TAG}, edge_tag=${EDGE_TAG}"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.meta.outputs.target_branch }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Check whether Edge tag already exists
+        id: check
+        env:
+          EDGE_TAG: ${{ steps.meta.outputs.edge_tag }}
+        run: |
+          set -euo pipefail
+          git fetch origin --tags
+          if git rev-parse -q --verify "refs/tags/${EDGE_TAG}" >/dev/null; then
+            echo "Tag ${EDGE_TAG} already exists; nothing to do."
+            echo "already_synced=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_synced=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream release tag
+        id: merge
+        if: steps.check.outputs.already_synced != 'true'
+        env:
+          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/Pal-AI-Lab/Coopanion.git
+          git fetch upstream --tags
+          if ! git merge --no-edit "$UPSTREAM_TAG"; then
+            UNMERGED="$(git diff --name-only --diff-filter=U)"
+            NON_README="$(echo "$UNMERGED" | grep -vE '^(README.md|README_zh.md)$' || true)"
+            if [ -n "$UNMERGED" ] && [ -z "$NON_README" ]; then
+              echo "Auto-resolving README-only merge conflicts (keeping Edge READMEs):"
+              echo "$UNMERGED"
+              if echo "$UNMERGED" | grep -qx 'README.md'; then
+                git checkout --ours README.md
+                git add README.md
+              fi
+              if echo "$UNMERGED" | grep -qx 'README_zh.md'; then
+                git rm -f README_zh.md
+              fi
+              git commit --no-edit
+            else
+              echo "Merge conflict while merging ${UPSTREAM_TAG}" >&2
+              git status --short >&2
+              git merge --abort || true
+              echo "failed_stage=merge_conflict" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
+          git submodule update --init --recursive
+
+      - name: Setup Node.js and pnpm
+        if: steps.check.outputs.already_synced != 'true'
+        run: corepack enable
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.check.outputs.already_synced != 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies and run Edge gates
+        id: gates
+        if: steps.check.outputs.already_synced != 'true'
+        run: |
+          set -euo pipefail
+          pnpm install --no-frozen-lockfile
+          if [ -n "$(git status --porcelain pnpm-lock.yaml)" ]; then
+            git add pnpm-lock.yaml
+            git commit -m "chore(edge): sync pnpm-lock.yaml after upstream merge"
+          fi
+          pnpm run typecheck:edge
+          pnpm run test:edge
+          pnpm run pack:edge
+
+      - name: Push merged branch and Edge release tag
+        id: result
+        if: steps.check.outputs.already_synced != 'true'
+        env:
+          TARGET_BRANCH: ${{ steps.meta.outputs.target_branch }}
+          EDGE_TAG: ${{ steps.meta.outputs.edge_tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run passed for ${EDGE_TAG}; skipping push and release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git push origin "HEAD:${TARGET_BRANCH}"
+          git tag -a "$EDGE_TAG" -m "Coopanion Edge ${EDGE_TAG#edge-}"
+          git push origin "refs/tags/${EDGE_TAG}"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${EDGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Notify failure via GitHub Issue
+        if: failure() && steps.check.outputs.already_synced != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+          EDGE_TAG: ${{ steps.meta.outputs.edge_tag }}
+          TARGET_BRANCH: ${{ steps.meta.outputs.target_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[Edge Sync] Failed to auto-sync upstream ${UPSTREAM_TAG}"
+          BODY="$(cat <<EOF
+          Automatic sync from upstream \`${UPSTREAM_TAG}\` into \`${TARGET_BRANCH}\` failed before releasing \`${EDGE_TAG}\`.
+
+          - Workflow run: ${RUN_URL}
+          - No code or tag was pushed, and existing clients were not affected.
+          - Please resolve the merge conflict or failing Edge gate locally, then push \`${EDGE_TAG}\`.
+          EOF
+          )"
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    uses: ./.github/workflows/release-edge.yml
+    with:
+      tag: ${{ needs.sync.outputs.release_tag }}
+      platform: windows
+      prerelease: true
+    permissions:
+      contents: write

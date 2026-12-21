@@ -1,0 +1,18 @@
+{
+  "name": "coopanion-fx-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "description": "Official FX, persistent scene & cross-screen choreography test plugin built on ScopedPetFxApi.",
+  "cortico": {
+    "kind": "world",
+    "id": "fx-lab",
+    "label": "FX Lab"
+  },
+  "scripts": {
+    "test:all": "node ./cli.mjs --suite=all",
+    "test:api": "npx tsx ./test-plugin-api.ts",
+    "ui": "node ./cli.mjs --ui"
+  }
+}

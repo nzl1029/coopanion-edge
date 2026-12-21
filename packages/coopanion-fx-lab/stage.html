@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: radial-gradient(circle at 50% 80%, #152238 0%, #090e1a 100%); }
+#figureLayer { position: fixed; left: calc(50vw - 120px); top: calc(74vh - 120px); width: 240px; height: 240px; pointer-events: none; transition: left 120ms ease, top 120ms ease; }
+#figureLayer iframe { width: 240px; height: 240px; border: 0; background: transparent; }
+#screen-badge { position: fixed; right: 8px; top: 8px; z-index: 2147483646; font: 11px ui-monospace, Consolas, monospace; color: #94a3b8; background: rgba(15,23,42,.7); padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(148,163,184,.25); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="screen-badge"></div>
+<div id="figureLayer"><iframe id="figure" src="/figure.html"></iframe></div>
+<script src="/probe.js"></script>
+<script>
+(() => {
+  const sp = new URLSearchParams(location.search);
+  const screenId = sp.get('screen') || 'A';
+  window.__fxLabScreenId = screenId;
+  const badge = document.getElementById('screen-badge');
+  badge.textContent = `SCREEN ${screenId} · ${window.innerWidth}x${window.innerHeight}`;
+  window.addEventListener('resize', () => {
+    badge.textContent = `SCREEN ${screenId} · ${window.innerWidth}x${window.innerHeight}`;
+  });
+  // 将 SSE 流定向到对应屏幕频道（支持双屏模拟）
+  const OrigES = window.EventSource;
+  window.EventSource = function (url, cfg) {
+    if (typeof url === 'string' && url.startsWith('/edge/pet-transition/stream')) {
+      const sep = url.includes('?') ? '&' : '?';
+      return new OrigES(`${url}${sep}screen=${encodeURIComponent(screenId)}`, cfg);
+    }
+    return new OrigES(url, cfg);
+  };
+  window.EventSource.prototype = OrigES.prototype;
+
+  // 便捷控制接口（供自动化 Runner 与面板调用）
+  window.__fxLabCtrl = {
+    setFigure(figure) {
+      const f = document.getElementById('figure');
+      if (f && f.contentWindow) f.contentWindow.postMessage({ t: 'fxlab:setFigure', figure }, '*');
+    },
+    setMode(mode) {
+      const f = document.getElementById('figure');
+      if (f && f.contentWindow) f.contentWindow.postMessage({ t: 'fxlab:setMode', mode }, '*');
+    },
+    triggerTurn(durationMs = 220) {
+      const f = document.getElementById('figure');
+      if (f && f.contentWindow) f.contentWindow.postMessage({ t: 'fxlab:turn', durationMs }, '*');
+    },
+    say(text, durationMs = 1200) {
+      const f = document.getElementById('figure');
+      if (f && f.contentWindow) f.contentWindow.postMessage({ t: 'fxlab:say', text, durationMs }, '*');
+    },
+    setPetScale(scale) {
+      const pet = document.getElementById('figureLayer');
+      if (pet) pet.style.transform = scale === 1 ? '' : `scale(${scale})`;
+    },
+    setPetVisible(visible) {
+      const pet = document.getElementById('figureLayer');
+      if (pet) pet.style.opacity = visible ? '1' : '0';
+    },
+    movePet(xNorm, yNorm = 0.74) {
+      const pet = document.getElementById('figureLayer');
+      if (pet) {
+        pet.style.left = `calc(${(xNorm * 100).toFixed(1)}vw - 120px)`;
+        pet.style.top = `calc(${(yNorm * 100).toFixed(1)}vh - 120px)`;
+      }
+    },
+    dispatchFx(cmd) {
+      const fx = window.__coopanionFx;
+      if (fx && typeof fx.dispatch === 'function') return fx.dispatch(cmd);
+      return null;
+    },
+    simulateContextLoss(layer = 'front') {
+      const core = window.__coopanionFxCore;
+      const glEng = core && core.getEngine ? core.getEngine('webgl2') : null;
+      const gl = glEng && glEng.getContext ? glEng.getContext(layer) : null;
+      if (!gl) return { supported: false };
+      const ext = gl.getExtension('WEBGL_lose_context');
+      if (!ext) return { supported: false };
+      ext.loseContext();
+      setTimeout(() => { try { ext.restoreContext(); } catch {} }, 140);
+      return { supported: true };
+    },
+    getManifest() {
+      return window.__coopanionGetTransitionManifest ? window.__coopanionGetTransitionManifest() : [];
+    },
+    getGpuInfo() {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2');
+      const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        glRenderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : (gl ? gl.getParameter(gl.RENDERER) : 'none'),
+        dpr: window.devicePixelRatio || 1,
+        viewport: [window.innerWidth, window.innerHeight],
+      };
+    },
+  };
+})();
+</script>
+<script src="/edge/core/fx-core.js"></script>
+<script src="/edge/core/fx-canvas.js"></script>
+<script src="/edge/core/fx-capture.js"></script>
+<script src="/edge/core/fx-scheduler.js"></script>
+<script src="/edge/core/fx-bus.js"></script>
+<script src="/edge/core/pet-action-scheduler.js"></script>
+<script src="/edge/engines/canvas2d.js"></script>
+<script src="/edge/engines/webgl2.js"></script>
+<script src="/edge/pet-transition.js"></script>
+<!--TRANSITION_SCRIPTS-->
+<script src="/edge/pet-effects.js"></script>
+<!--EFFECT_SCRIPTS-->
+</body>
+</html>

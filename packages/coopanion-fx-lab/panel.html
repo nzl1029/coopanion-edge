@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Coopanion FX Lab · 特效视觉验收与双端联调台</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #090d18; color: #e2e8f0; display: grid; grid-template-columns: 330px 1fr; height: 100vh; overflow: hidden; }
+aside { background: #0f172a; border-right: 1px solid #1e293b; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+main { display: grid; grid-template-rows: 44px 1fr 240px; overflow: hidden; }
+h1 { margin: 0; font-size: 16px; color: #38bdf8; }
+.sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.row { display: flex; gap: 6px; align-items: center; }
+button { background: #0284c7; color: #fff; border: 0; border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+button.sec { background: #1e293b; color: #cbd5e1; }
+button.warn { background: #b45309; color: #fff; }
+button.danger { background: #b91c1c; color: #fff; }
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+.ctl-card { background: #131f36; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; }
+.ctl-label { font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+input[type="text"], select { background: #0b1222; border: 1px solid #334155; color: #e2e8f0; border-radius: 6px; padding: 5px 7px; font-size: 12px; width: 100%; }
+input[type="range"] { flex: 1; }
+.suite-group { background: #131f36; border: 1px solid #1e293b; border-radius: 8px; overflow: hidden; }
+.suite-head { display: flex; align-items: center; gap: 7px; padding: 7px 8px; cursor: pointer; }
+.suite-head:hover { background: #172540; }
+.suite-title { flex: 1; font-weight: 600; font-size: 12px; }
+.suite-toggle { font-size: 11px; color: #64748b; user-select: none; }
+.case-list { border-top: 1px solid #1e293b; padding: 4px 6px 6px 26px; display: none; flex-direction: column; gap: 3px; background: #0c1426; }
+.suite-group.open .case-list { display: flex; }
+.case-btn { text-align: left; background: transparent; color: #cbd5e1; padding: 4px 6px; border-radius: 5px; font-weight: 400; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
+.case-btn:hover { background: rgba(56,189,248,.14); color: #fff; }
+.banner { background: #0d1629; border-bottom: 1px solid #1e293b; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.banner-badge { background: rgba(56,189,248,.18); color: #38bdf8; border: 1px solid rgba(56,189,248,.35); padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+.banner-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2e8f0; }
+.progress-wrap { width: 150px; height: 6px; background: #1e293b; border-radius: 999px; overflow: hidden; }
+.progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #a78bfa); transition: width 160ms ease; }
+.stages { display: grid; grid-template-columns: 1.6fr 0.72fr; gap: 10px; padding: 10px; background: #070b14; overflow: hidden; }
+.stage-box { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid #1e293b; background: #0b1020; }
+.stage-box.active { border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56,189,248,.35); }
+.stage-box iframe { width: 100%; height: 100%; border: 0; display: block; }
+.report { border-top: 1px solid #1e293b; background: #0c1324; overflow-y: auto; padding: 8px 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #1e293b; }
+th { color: #94a3b8; font-weight: 600; position: sticky; top: 0; background: #0c1324; }
+.tag { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.PASS { background: rgba(16,185,129,.2); color: #34d399; }
+.WARN { background: rgba(245,158,11,.2); color: #fbbf24; }
+.FAIL { background: rgba(239,68,68,.2); color: #f87171; }
+details.joint-box { background: #131f36; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 10px; }
+details.joint-box summary { cursor: pointer; font-weight: 600; font-size: 12px; color: #a78bfa; }
+</style>
+</head>
+<body>
+<aside>
+  <div>
+    <h1>FX Lab 视觉验收台</h1>
+    <div class="sub">严格串行播控 · 双视口 PC 16:9 + 手机 9:20 · 真实 V2 引擎</div>
+  </div>
+
+  <div class="ctl-card">
+    <div class="row">
+      <button id="btn-run" style="flex:1">▶ 串行播放选中</button>
+      <button id="btn-pause" class="warn" disabled>暂停</button>
+      <button id="btn-next" class="sec" disabled>单步</button>
+      <button id="btn-stop" class="danger" disabled>停止</button>
+    </div>
+    <div class="ctl-label">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+        <input id="chk-fullspeed" type="checkbox">
+        <span>原速验收模式（大招 12s/14s 原速）</span>
+      </label>
+    </div>
+    <div class="ctl-label">
+      <span>测试形象</span>
+      <select id="fig-select" style="width:170px">
+        <option value="whale">大肥鱼 (whale)</option>
+        <option value="kitten">哈基米 (kitten)</option>
+        <option value="wardrobe-whale">换装大肥鱼 (wardrobe)</option>
+      </select>
+    </div>
+    <div class="ctl-label">
+      <span>跨屏 RTT</span>
+      <input id="rtt-slider" type="range" min="0" max="240" step="20" value="40">
+      <span id="rtt-val" style="min-width:36px;text-align:right">40ms</span>
+    </div>
+    <div class="row">
+      <button id="btn-clear" class="sec" style="flex:1">清空记录</button>
+      <button id="btn-export" class="sec" style="flex:1">导出 JSON</button>
+    </div>
+  </div>
+
+  <details class="joint-box">
+    <summary>安卓真机联调（.5.3 / .5.7 / Hub）</summary>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+      <input id="android-url" type="text" placeholder="单台或多台(逗号分隔)，如 192.168.5.7:7899, 192.168.5.3:7899" value="192.168.5.7:7899, 192.168.5.3:7899">
+      <div class="row">
+        <select id="joint-choreography" style="flex:1">
+          <option value="parallel">多端齐播 (并行发枪)</option>
+          <option value="relay">链式接力 (220ms 接力)</option>
+        </select>
+        <select id="joint-kind" style="flex:1">
+          <option value="transition">WebGL2 转场</option>
+          <option value="native-burst">原生 AGSL/2D 爆发</option>
+          <option value="projectile">跨屏弹道</option>
+          <option value="reverse-to-pc">反向接力到 PC</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="btn-ping-android" class="sec" style="flex:1">Ping 探测</button>
+        <button id="btn-run-joint" style="flex:1">发多端联调</button>
+      </div>
+      <div id="joint-status" class="sub">待连接</div>
+    </div>
+  </details>
+
+  <div id="suite-list" style="display:flex;flex-direction:column;gap:6px"></div>
+</aside>
+
+<main>
+  <header class="banner">
+    <span class="banner-badge" id="banner-step">就绪</span>
+    <span class="banner-text" id="banner-text">点击左侧任意单个用例可立即点播，或点击「串行播放选中」逐条观看</span>
+    <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+  </header>
+  <section class="stages">
+    <div class="stage-box" id="boxA"><iframe id="stageA" src="/stage.html?screen=A&hud=1"></iframe></div>
+    <div class="stage-box" id="boxB"><iframe id="stageB" src="/stage.html?screen=B&hud=1"></iframe></div>
+  </section>
+  <section class="report">
+    <table>
+      <thead>
+        <tr><th>套件 / 用例</th><th>状态</th><th>TTFF</th><th>FPS</th><th>P95 / Max</th><th>JS 均值</th><th>GL2 编译/丢失</th><th>备注</th></tr>
+      </thead>
+      <tbody id="result-body"></tbody>
+    </table>
+  </section>
+</main>
+
+<script type="module">
+import { SUITES, ASSERT_THRESHOLDS, evaluateCase } from '/scenarios.mjs';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const winA = () => document.getElementById('stageA').contentWindow;
+const winB = () => document.getElementById('stageB').contentWindow;
+const boxA = document.getElementById('boxA');
+const boxB = document.getElementById('boxB');
+const tbody = document.getElementById('result-body');
+const bannerStep = document.getElementById('banner-step');
+const bannerText = document.getElementById('banner-text');
+const progressBar = document.getElementById('progress-bar');
+const rttSlider = document.getElementById('rtt-slider');
+const rttVal = document.getElementById('rtt-val');
+const chkFullSpeed = document.getElementById('chk-fullspeed');
+const figSelect = document.getElementById('fig-select');
+const btnRun = document.getElementById('btn-run');
+const btnPause = document.getElementById('btn-pause');
+const btnNext = document.getElementById('btn-next');
+const btnStop = document.getElementById('btn-stop');
+rttSlider.oninput = () => { rttVal.textContent = `${rttSlider.value}ms`; };
+figSelect.onchange = () => {
+  const f = figSelect.value;
+  winA()?.__fxLabCtrl?.setFigure?.(f);
+  winB()?.__fxLabCtrl?.setFigure?.(f);
+};
+
+let seq = 1;
+const reportRows = [];
+let running = false;
+let paused = false;
+let stopRequested = false;
+let stepResolve = null;
+
+function setBanner(step, text, pct = 0) {
+  bannerStep.textContent = step;
+  bannerText.textContent = text;
+  progressBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+}
+
+function highlightScreens(a, b) {
+  boxA.classList.toggle('active', Boolean(a));
+  boxB.classList.toggle('active', Boolean(b));
+}
+
+function addRow(suiteId, name, stats, verdict) {
+  const row = { suiteId, name, ...stats, ...verdict };
+  reportRows.push(row);
+  const tr = document.createElement('tr');
+  const note = [...(verdict.failures || []), ...(verdict.warnings || [])].join('；') || '—';
+  tr.innerHTML = `<td><b>${suiteId}</b> / ${name}</td><td><span class="tag ${verdict.status}">${verdict.status}</span></td><td>${stats.ttffMs ?? '-'} ms</td><td>${stats.avgFps ?? '-'}</td><td>${stats.ftP95 ?? '-'} / ${stats.ftMax ?? '-'} ms</td><td>${stats.jsMean ?? '-'} ms</td><td>${stats.shaderCompiles ?? 0} / ${stats.glContextLost ?? 0}</td><td>${note}</td>`;
+  tbody.appendChild(tr);
+  tr.scrollIntoView({ block: 'nearest' });
+}
+
+async function waitIfPaused() {
+  while (paused && !stopRequested) {
+    await new Promise((r) => { stepResolve = r; });
+    stepResolve = null;
+    if (paused) break; // 单步放行 1 次
+  }
+}
+
+async function pushAndWait(screen, payload, timeoutMs) {
+  const id = `ui_${seq++}`;
+  const resp = await fetch('/api/push-and-wait', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      screen,
+      timeoutMs: timeoutMs || Math.max(5000, (Number(payload.durationMs) || 1200) + 4500),
+      payload: { id, action: 'teleport-in', scene: 'teleport', alreadyPrepared: true, x: 0.5, y: 0.74, ...payload },
+    }),
+  });
+  return resp.json();
+}
+
+async function pushFire(screen, payload) {
+  const id = `ui_${seq++}`;
+  await fetch('/api/push', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ screen, payload: { id, action: 'teleport-in', scene: 'teleport', alreadyPrepared: true, x: 0.5, y: 0.74, ...payload } }),
+  });
+  return id;
+}
+
+function durOf(normalMs, grandMs, isGrand) {
+  if (chkFullSpeed.checked) return isGrand ? undefined : normalMs;
+  return isGrand ? grandMs : normalMs;
+}
+
+function buildCaseCatalog() {
+  const manifest = winA()?.__fxLabCtrl?.getManifest?.() || [];
+  const transitionItems = manifest.length
+    ? manifest
+    : [
+        { id: 'stardust_stream' },
+        { id: 'phantom_dash' },
+        { id: 'cyber_glitch' },
+        { id: 'real_dust_warp' },
+        { id: 'gravity_singularity' },
+        { id: 'celestial_symphony', scenes: ['transfer'] },
+        { id: 'chronos_belfry', scenes: ['transfer'] },
+      ];
+
+  const bySuite = {
+    transitions: transitionItems.map((item) => {
+      const eid = item.id;
+      const isTransfer = Array.isArray(item.scenes) && item.scenes.includes('transfer') && !item.scenes.includes('teleport');
+      const isParallel = item.syncMode === 'parallel' || isTransfer;
+      return {
+        suiteId: 'transitions',
+        name: `跨屏传送:${eid}`,
+        desc: isParallel
+          ? `A 源端离场 ∥ B 目标端入场（同步并行 · ${eid}）`
+          : `A 源端离场 → RTT → B 目标端入场（串行接力 · ${eid}）`,
+        async run() {
+          const wA = winA(), wB = winB(), rtt = Number(rttSlider.value) || 0;
+          const d = durOf(950, 2600, isTransfer);
+          const scene = isTransfer ? 'transfer' : 'teleport';
+          const timeout = d ? d + 5500 : 18000;
+          wA.__fxLabCtrl.setPetVisible(true);
+          wB.__fxLabCtrl.setPetVisible(false);
+          await sleep(60);
+
+          let rOut, rIn, stA, stB;
+          if (isParallel) {
+            highlightScreens(true, true);
+            wA.__fxLabProbe.start();
+            wB.__fxLabProbe.start();
+            [rOut, rIn] = await Promise.all([
+              pushAndWait('A', { action: 'teleport-out', effectId: eid, scene, ...(d ? { durationMs: d } : {}) }, timeout),
+              pushAndWait('B', { action: 'teleport-in', effectId: eid, scene, ...(d ? { durationMs: d } : {}) }, timeout),
+            ]);
+            await sleep(120);
+            stA = wA.__fxLabProbe.stop();
+            stB = wB.__fxLabProbe.stop();
+          } else {
+            highlightScreens(true, false);
+            wA.__fxLabProbe.start();
+            rOut = await pushAndWait('A', { action: 'teleport-out', effectId: eid, scene, ...(d ? { durationMs: d } : {}) }, timeout);
+            stA = wA.__fxLabProbe.stop();
+            if (rtt > 0) await sleep(rtt);
+            highlightScreens(false, true);
+            wB.__fxLabProbe.start();
+            rIn = await pushAndWait('B', { action: 'teleport-in', effectId: eid, scene, ...(d ? { durationMs: d } : {}) }, timeout);
+            await sleep(120);
+            stB = wB.__fxLabProbe.stop();
+          }
+
+          await sleep(220);
+          wA.__fxLabCtrl.setPetVisible(true);
+          const merged = {
+            ...stB,
+            ackTimeout: !(rOut.ok && rIn.ok),
+            ackEffect: rIn.ack?.effectId || rOut.ack?.effectId || null,
+            glContextLost: (stA.glContextLost || 0) + (stB.glContextLost || 0),
+          };
+          const maxTtff = eid === 'gravity_singularity' ? ASSERT_THRESHOLDS.maxTtffSettleMs : ASSERT_THRESHOLDS.maxTtffMs;
+          addRow('transitions', `${eid} (A出→B入)`, merged, evaluateCase(merged, { expectedEffect: eid, maxTtffMs: maxTtff, expectVisibleAfter: true }));
+        },
+      };
+    }),
+    'capture-turn': [
+      {
+        suiteId: 'capture-turn',
+        name: '0ms 转身截断 + stardust_stream',
+        desc: '角色压扁转身 0ms 时触发转场，观察防残影与朝向同步',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabCtrl.triggerTurn(220);
+          wA.__fxLabProbe.start();
+          const res = await pushAndWait('A', { effectId: 'stardust_stream', durationMs: 950 });
+          await sleep(120);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('capture-turn', 'turn-0ms+stardust_stream', merged, evaluateCase(merged, { expectedEffect: 'stardust_stream', maxTtffMs: 900, expectVisibleAfter: true }));
+        },
+      },
+      {
+        suiteId: 'capture-turn',
+        name: '50ms 转身截断 + real_dust_warp',
+        desc: '角色压扁转身 50ms 后触发 WebGL2 尘雾传送',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabCtrl.triggerTurn(220);
+          await sleep(50);
+          wA.__fxLabProbe.start();
+          const res = await pushAndWait('A', { effectId: 'real_dust_warp', durationMs: 1050 });
+          await sleep(120);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('capture-turn', 'turn-50ms+real_dust_warp', merged, evaluateCase(merged, { expectedEffect: 'real_dust_warp', maxTtffMs: 900, expectVisibleAfter: true }));
+        },
+      },
+    ],
+    'four-slot': [
+      {
+        suiteId: 'four-slot',
+        name: '四槽位并发（WebGL2 + 2D 粒子 + 气泡）',
+        desc: '同时叠加双层 WebGL2 转场与 2D 粒子，校验清屏守卫',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          const p = pushAndWait('A', { effectId: 'real_dust_warp', durationMs: 1100 });
+          wA.__fxLabCtrl.dispatchFx({ op: 'particles', id: 'ui_four_p', count: 28, durationMs: 950, anchor: 'center' });
+          wA.__fxLabCtrl.say('四槽位并发压测中 ✨', 1100);
+          const res = await p;
+          await sleep(120);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('four-slot', 'four-slot-concurrent', merged, evaluateCase(merged, { expectedEffect: 'real_dust_warp', expectVisibleAfter: true }));
+        },
+      },
+    ],
+    ambient: [
+      {
+        suiteId: 'ambient',
+        name: '常驻光环 + 走动转身 + 叠播转场 + 清场',
+        desc: '验证常驻粒子/光环与转场共存，清场后零 rAF 泄漏',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          wA.__fxLabCtrl.dispatchFx({ op: 'particles', id: 'ui_amb', count: 16, durationMs: 6000, anchor: 'around' });
+          wA.__fxLabCtrl.movePet(0.35, 0.74);
+          await sleep(320);
+          wA.__fxLabCtrl.triggerTurn(200);
+          wA.__fxLabCtrl.movePet(0.62, 0.74);
+          const res = await pushAndWait('A', { effectId: 'phantom_dash', x: 0.62, durationMs: 950 });
+          wA.__fxLabCtrl.dispatchFx({ op: 'stop', id: 'ui_amb' });
+          wA.__fxLabCtrl.dispatchFx({ op: 'clear' });
+          wA.__fxLabCtrl.movePet(0.5, 0.74);
+          await sleep(150);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('ambient', 'ambient-coexist-cleanup', merged, evaluateCase(merged, {
+            expectedEffect: 'phantom_dash',
+            expectVisibleAfter: true,
+            customChecks: [{ ok: (st.activeRafsAfter || 0) <= 1, message: `清场后残留 rAF (${st.activeRafsAfter})` }],
+          }));
+        },
+      },
+    ],
+    'cross-screen-projectile': [
+      {
+        suiteId: 'cross-screen-projectile',
+        name: 'A→B 水平魔法弹道',
+        desc: 'PC 右边缘射出 → 经 RTT 延迟 → 手机左边缘破屏入境',
+        async run() {
+          const wA = winA(), wB = winB(), rtt = Number(rttSlider.value) || 0;
+          highlightScreens(true, false);
+          wA.__fxLabProbe.start();
+          wA.__fxLabCtrl.say('发射魔法弹！', 700);
+          await wA.__fxLabRunProjectile({ fromX: 0.5, fromY: 0.6, toX: 1.03, toY: 0.6, arcPx: 0, color: '#38bdf8', durationMs: 560, edgeRipple: 'right' });
+          const stA = wA.__fxLabProbe.stop();
+          if (rtt > 0) await sleep(rtt);
+          highlightScreens(false, true);
+          wB.__fxLabProbe.start();
+          wB.__fxLabCtrl.say('接住！', 700);
+          await wB.__fxLabRunProjectile({ fromX: -0.03, fromY: 0.6, toX: 0.52, toY: 0.6, arcPx: 0, color: '#38bdf8', durationMs: 560, edgeRipple: 'left' });
+          const stB = wB.__fxLabProbe.stop();
+          addRow('cross-screen-projectile', `A→B 直穿 (A端 / RTT ${rtt}ms)`, stA, evaluateCase(stA, { expectAck: false }));
+          addRow('cross-screen-projectile', 'A→B 直穿 (B端精准计时)', stB, evaluateCase(stB, { expectAck: false }));
+        },
+      },
+      {
+        suiteId: 'cross-screen-projectile',
+        name: 'A→B→A 弧线往返接力',
+        desc: '抛物弧线跨屏往返接力，观察边缘光纹与双端衔接',
+        async run() {
+          const wA = winA(), wB = winB(), rtt = Number(rttSlider.value) || 0;
+          highlightScreens(true, false);
+          wA.__fxLabProbe.start();
+          await wA.__fxLabRunProjectile({ fromX: 0.45, fromY: 0.7, toX: 1.03, toY: 0.35, arcPx: 110, color: '#f472b6', durationMs: 520, edgeRipple: 'right' });
+          if (rtt > 0) await sleep(rtt);
+          highlightScreens(false, true);
+          wB.__fxLabProbe.start();
+          await wB.__fxLabRunProjectile({ fromX: -0.03, fromY: 0.35, toX: 0.55, toY: 0.72, arcPx: 85, color: '#f472b6', durationMs: 520, edgeRipple: 'left' });
+          await wB.__fxLabRunProjectile({ fromX: 0.55, fromY: 0.72, toX: -0.03, toY: 0.42, arcPx: 75, color: '#a78bfa', durationMs: 500, edgeRipple: 'left' });
+          const stB = wB.__fxLabProbe.stop();
+          if (rtt > 0) await sleep(rtt);
+          highlightScreens(true, false);
+          await wA.__fxLabRunProjectile({ fromX: 1.03, fromY: 0.42, toX: 0.5, toY: 0.72, arcPx: 100, color: '#a78bfa', durationMs: 500, edgeRipple: 'right' });
+          const stA = wA.__fxLabProbe.stop();
+          addRow('cross-screen-projectile', 'A→B→A 弧线往返 (A端)', stA, evaluateCase(stA, { expectAck: false }));
+          addRow('cross-screen-projectile', 'A→B→A 弧线往返 (B端)', stB, evaluateCase(stB, { expectAck: false }));
+        },
+      },
+    ],
+    'cross-screen-action': [
+      {
+        suiteId: 'cross-screen-action',
+        name: '串行动作接力（A 离场 → B 入场）',
+        desc: 'A 端转身道别离场 → RTT → B 端显现欢呼',
+        async run() {
+          const wA = winA(), wB = winB(), rtt = Number(rttSlider.value) || 0;
+          highlightScreens(true, false);
+          wA.__fxLabProbe.start();
+          wA.__fxLabCtrl.say('我过去啦！', 700);
+          wA.__fxLabCtrl.triggerTurn(180);
+          const rOut = await pushAndWait('A', { action: 'teleport-out', effectId: 'stardust_stream', durationMs: 750 });
+          const stA = wA.__fxLabProbe.stop();
+          if (rtt > 0) await sleep(rtt);
+          highlightScreens(false, true);
+          wB.__fxLabProbe.start();
+          wB.__fxLabCtrl.say('欢迎来到手机端 ✨', 900);
+          const rIn = await pushAndWait('B', { action: 'teleport-in', effectId: 'stardust_stream', durationMs: 750 });
+          await sleep(100);
+          const stB = wB.__fxLabProbe.stop();
+          wA.__fxLabCtrl.setPetVisible(true);
+          const merged = { ...stB, ackTimeout: !(rOut.ok && rIn.ok), ackEffect: rIn.ack?.effectId };
+          addRow('cross-screen-action', 'serial-relay (A→B)', merged, evaluateCase(merged, { expectVisibleAfter: true }));
+        },
+      },
+      {
+        suiteId: 'cross-screen-action',
+        name: '双端同拍并行齐演',
+        desc: 'PC 与手机同步起播 cyber_glitch 观察对齐效果',
+        async run() {
+          const wA = winA(), wB = winB();
+          highlightScreens(true, true);
+          wA.__fxLabProbe.start();
+          wB.__fxLabProbe.start();
+          const [rA, rB] = await Promise.all([
+            pushAndWait('A', { effectId: 'cyber_glitch', durationMs: 850 }),
+            pushAndWait('B', { effectId: 'cyber_glitch', durationMs: 850 }),
+          ]);
+          await sleep(100);
+          const stA = wA.__fxLabProbe.stop(), stB = wB.__fxLabProbe.stop();
+          const merged = { ...stA, ackTimeout: !(rA.ok && rB.ok), ackEffect: rA.ack?.effectId, glContextLost: (stA.glContextLost || 0) + (stB.glContextLost || 0) };
+          addRow('cross-screen-action', 'parallel-sync (A+B)', merged, evaluateCase(merged, { expectVisibleAfter: true }));
+        },
+      },
+    ],
+    'figures-scale': [
+      { fig: 'whale', scale: 1.0, fx: 'stardust_stream' },
+      { fig: 'kitten', scale: 0.85, fx: 'cyber_glitch' },
+      { fig: 'wardrobe-whale', scale: 1.25, fx: 'phantom_dash' },
+    ].map((c) => ({
+      suiteId: 'figures-scale',
+      name: `${c.fig} @ ${c.scale}x (${c.fx})`,
+      desc: `切换外观 ${c.fig} 并缩放 ${c.scale} 倍后播放 ${c.fx}`,
+      async run() {
+        highlightScreens(true, false);
+        const wA = winA();
+        wA.__fxLabCtrl.setFigure(c.fig);
+        wA.__fxLabCtrl.setPetScale(c.scale);
+        await sleep(120);
+        wA.__fxLabProbe.start();
+        const res = await pushAndWait('A', { effectId: c.fx, durationMs: 850 });
+        await sleep(100);
+        const st = wA.__fxLabProbe.stop();
+        wA.__fxLabCtrl.setFigure('whale');
+        wA.__fxLabCtrl.setPetScale(1);
+        const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+        addRow('figures-scale', `${c.fig}@${c.scale}x`, merged, evaluateCase(merged, { expectedEffect: c.fx, expectVisibleAfter: true }));
+      },
+    })),
+    'physics-interrupt': [
+      {
+        suiteId: 'physics-interrupt',
+        name: '30% 进度强行打断',
+        desc: 'real_dust_warp 播到 30% 时用 cyber_glitch 强行抢占',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          await pushFire('A', { effectId: 'real_dust_warp', durationMs: 1200 });
+          await sleep(340);
+          const res = await pushAndWait('A', { effectId: 'cyber_glitch', durationMs: 780 });
+          await sleep(120);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('physics-interrupt', 'interrupt-at-30pct', merged, evaluateCase(merged, { expectedEffect: 'cyber_glitch', expectVisibleAfter: true }));
+        },
+      },
+      {
+        suiteId: 'physics-interrupt',
+        name: '90ms 高频三连发',
+        desc: '90ms 间隔连发 3 次转场，验证无孤儿画布与不卡隐身',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          await pushFire('A', { effectId: 'stardust_stream', durationMs: 650 });
+          await sleep(90);
+          await pushFire('A', { effectId: 'phantom_dash', durationMs: 650 });
+          await sleep(90);
+          const res = await pushAndWait('A', { effectId: 'stardust_stream', durationMs: 700 });
+          await sleep(140);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('physics-interrupt', 'rapid-fire-90ms-x3', merged, evaluateCase(merged, {
+            expectVisibleAfter: true,
+            customChecks: [{ ok: (st.domCanvasesNow || 0) <= 8, message: `孤儿画布泄漏 (${st.domCanvasesNow})` }],
+          }));
+        },
+      },
+    ],
+    resilience: [
+      {
+        suiteId: 'resilience',
+        name: 'WEBGL_lose_context 恢复',
+        desc: '主动丢失 WebGL2 上下文并自动恢复后续播 phantom_dash',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          wA.__fxLabCtrl.simulateContextLoss('front');
+          await sleep(260);
+          const res = await pushAndWait('A', { effectId: 'phantom_dash', durationMs: 850 });
+          await sleep(120);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('resilience', 'webgl-context-loss-recovery', merged, evaluateCase(merged, { allowContextLost: true, expectVisibleAfter: true }));
+        },
+      },
+      {
+        suiteId: 'resilience',
+        name: '未知特效名 + 越界坐标 Fuzz',
+        desc: '发送未知特效与越界坐标 / 超大 params，校验优雅降级',
+        async run() {
+          highlightScreens(true, false);
+          const wA = winA();
+          wA.__fxLabProbe.start();
+          const res = await pushAndWait('A', { effectId: 'nonexistent_fx_999', x: -9999, y: 99999, durationMs: 750, params: { junk: 'X'.repeat(18500) } });
+          await sleep(100);
+          const st = wA.__fxLabProbe.stop();
+          const merged = { ...st, ackTimeout: !res.ok, ackEffect: res.ack?.effectId };
+          addRow('resilience', 'fuzz-unknown-and-oob', merged, evaluateCase(merged, { expectVisibleAfter: true }));
+        },
+      },
+    ],
+  };
+  return bySuite;
+}
+
+const selected = new Set(SUITES.map((s) => s.id));
+let catalog = null;
+
+function renderSuiteTree() {
+  const host = document.getElementById('suite-list');
+  host.innerHTML = '';
+  catalog = buildCaseCatalog();
+  for (const s of SUITES) {
+    const cases = catalog[s.id] || [];
+    const grp = document.createElement('div');
+    grp.className = 'suite-group';
+    const head = document.createElement('div');
+    head.className = 'suite-head';
+    head.innerHTML = `<input type="checkbox" ${selected.has(s.id) ? 'checked' : ''} data-id="${s.id}"><div class="suite-title">${s.name}</div><span class="suite-toggle">▸ ${cases.length}</span>`;
+    const chk = head.querySelector('input');
+    chk.onclick = (e) => e.stopPropagation();
+    chk.onchange = (e) => { if (e.target.checked) selected.add(s.id); else selected.delete(s.id); };
+    head.onclick = () => grp.classList.toggle('open');
+
+    const list = document.createElement('div');
+    list.className = 'case-list';
+    for (const c of cases) {
+      const b = document.createElement('button');
+      b.className = 'case-btn';
+      b.innerHTML = `<span>${c.name}</span><span style="color:#38bdf8">▶</span>`;
+      b.onclick = () => runQueue([c]);
+      list.appendChild(b);
+    }
+    grp.appendChild(head);
+    grp.appendChild(list);
+    host.appendChild(grp);
+  }
+}
+
+async function runQueue(queue) {
+  if (running || !queue.length) return;
+  running = true;
+  paused = false;
+  stopRequested = false;
+  btnRun.disabled = true;
+  btnPause.disabled = false;
+  btnPause.textContent = '暂停';
+  btnNext.disabled = true;
+  btnStop.disabled = false;
+
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      if (stopRequested) break;
+      await waitIfPaused();
+      if (stopRequested) break;
+      const item = queue[i];
+      setBanner(`${i + 1} / ${queue.length}`, `${item.suiteId} · ${item.name} — ${item.desc}`, ((i + 0.2) / queue.length) * 100);
+      await item.run();
+      setBanner(`${i + 1} / ${queue.length}`, `完成：${item.name}`, ((i + 1) / queue.length) * 100);
+      if (i < queue.length - 1 && !stopRequested) {
+        await sleep(400); // 视觉缓冲，避免前后动画粘连
+      }
+    }
+  } finally {
+    highlightScreens(false, false);
+    running = false;
+    paused = false;
+    btnRun.disabled = false;
+    btnPause.disabled = true;
+    btnNext.disabled = true;
+    btnStop.disabled = true;
+    setBanner(stopRequested ? '已停止' : '完成', `本轮共记录 ${reportRows.length} 项结果`, stopRequested ? 0 : 100);
+  }
+}
+
+btnRun.onclick = () => {
+  if (!catalog) renderSuiteTree();
+  const queue = [];
+  for (const s of SUITES) {
+    if (!selected.has(s.id)) continue;
+    queue.push(...(catalog[s.id] || []));
+  }
+  runQueue(queue);
+};
+
+btnPause.onclick = () => {
+  paused = !paused;
+  btnPause.textContent = paused ? '继续' : '暂停';
+  btnNext.disabled = !paused;
+  if (!paused && stepResolve) stepResolve();
+};
+
+btnNext.onclick = () => {
+  if (paused && stepResolve) stepResolve();
+};
+
+btnStop.onclick = () => {
+  stopRequested = true;
+  paused = false;
+  if (stepResolve) stepResolve();
+};
+
+document.getElementById('btn-clear').onclick = () => {
+  tbody.innerHTML = '';
+  reportRows.length = 0;
+  setBanner('就绪', '已清空报告记录', 0);
+};
+
+document.getElementById('btn-export').onclick = () => {
+  const blob = new Blob([JSON.stringify({ generatedAt: new Date().toISOString(), rows: reportRows }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fx-lab-report-${Date.now()}.json`;
+  a.click();
+};
+
+// 安卓真机联调（支持单台或逗号分隔多台 3+ 端同测）
+const androidUrlEl = document.getElementById('android-url');
+const jointChoreographyEl = document.getElementById('joint-choreography');
+const jointKindEl = document.getElementById('joint-kind');
+const jointStatusEl = document.getElementById('joint-status');
+
+document.getElementById('btn-ping-android').onclick = async () => {
+  jointStatusEl.textContent = '探测中...';
+  const r = await fetch('/api/joint/ping', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ targetUrl: androidUrlEl.value.trim() }),
+  }).then((x) => x.json());
+  if (Array.isArray(r.results)) {
+    jointStatusEl.textContent = r.results
+      .map((x) => x.ok ? `${x.model || x.targetUrl}(${x.rttMs}ms·probe:${x.probePluginLoaded ? 'ON' : 'OFF'})` : `${x.targetUrl}(离线)`)
+      .join(' | ');
+  } else {
+    jointStatusEl.textContent = r.ok ? `在线 (${r.rttMs}ms · ${r.model || r.deviceId || 'Android'})` : `未连通: ${r.error}`;
+  }
+};
+
+document.getElementById('btn-run-joint').onclick = async () => {
+  const targetUrl = androidUrlEl.value.trim();
+  if (!targetUrl) return;
+  const choreography = jointChoreographyEl ? jointChoreographyEl.value : 'parallel';
+  const kind = jointKindEl ? jointKindEl.value : 'projectile';
+  const cmdMap = {
+    transition: { kind: 'transition', effectId: 'real_dust_warp', durationMs: 950 },
+    'native-burst': { kind: 'native-burst', effectId: 'wake_screen_burst', durationMs: 850 },
+    projectile: { kind: 'projectile', effectId: 'lab_magic_bolt', durationMs: 620, params: { fromX: -0.03, fromY: 0.6, toX: 0.52, toY: 0.6, edgeRipple: 'left', color: '#38bdf8' } },
+    'reverse-to-pc': { kind: 'reverse-to-pc', effectId: 'lab_magic_bolt', durationMs: 650 },
+  };
+  jointStatusEl.textContent = `PC 发射 (${choreography === 'relay' ? '链式接力' : '多端齐播'})...`;
+  const wA = winA();
+  highlightScreens(true, false);
+  wA.__fxLabProbe.start();
+  await wA.__fxLabRunProjectile({ fromX: 0.5, fromY: 0.6, toX: 1.03, toY: 0.6, arcPx: 45, color: '#38bdf8', durationMs: 520, edgeRipple: 'right' });
+  const stA = wA.__fxLabProbe.stop();
+  const r = await fetch('/api/joint/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ targetUrl, choreography, relayStepMs: 220, cmd: cmdMap[kind] || cmdMap.projectile }),
+  }).then((x) => x.json());
+  highlightScreens(false, false);
+
+  const items = Array.isArray(r.results) ? r.results : [r];
+  jointStatusEl.textContent = r.ok
+    ? `多端联调成功 (${items.length + 1}端 · 耗时差 ${r.spreadMs ?? 0}ms)`
+    : `部分失败: ${items.filter((x) => !x.ok).map((x) => x.error || 'ERR').join('; ')}`;
+  for (const item of items) {
+    const rend = item.extra && item.extra.renderer ? ` [${item.extra.renderer}]` : '';
+    addRow('android-joint', `${choreography}:${kind}${rend} (${item.targetUrl || targetUrl})`, {
+      ttffMs: item.ttffMs ?? stA.ttffMs,
+      avgFps: item.avgFps ?? stA.avgFps,
+      ftP95: stA.ftP95,
+      ftMax: stA.ftMax,
+      jsMean: stA.jsMean,
+      shaderCompiles: 0,
+      glContextLost: item.glContextLost ?? 0,
+    }, {
+      status: item.ok ? 'PASS' : 'FAIL',
+      failures: item.ok ? [] : [item.error || '安卓联调失败'],
+      warnings: [],
+    });
+  }
+};
+
+// 等待 stageA 加载完成并上报 manifest 后渲染左侧用例树
+document.getElementById('stageA').addEventListener('load', () => {
+  setTimeout(renderSuiteTree, 450);
+});
+setTimeout(() => { if (!catalog) renderSuiteTree(); }, 1200);
+</script>
+</body>
+</html>

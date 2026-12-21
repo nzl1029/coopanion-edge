@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it through [private vulnerability reporting](https://github.com/Pal-AI-Lab/Coopanion/security/advisories/new).
+Report it through [private vulnerability reporting](https://github.com/nzl1029/coopanion-edge/security/advisories/new).
 Only the maintainers can read the report. Do not open a public issue for it.
 
 Include the affected Coopanion version, your operating system, the steps that reproduce it, and
@@ -26,7 +26,7 @@ Out of scope:
 
 ## 中文
 
-发现安全问题请通过[私密漏洞报告](https://github.com/Pal-AI-Lab/Coopanion/security/advisories/new)提交,
+发现安全问题请通过[私密漏洞报告](https://github.com/nzl1029/coopanion-edge/security/advisories/new)提交,
 只有维护者能看到内容。不要开公开 issue。
 
 报告里写明受影响的 Coopanion 版本、操作系统、复现步骤、攻击者能得到什么。

@@ -10,7 +10,7 @@ export default defineConfig({
   define: { COOPANION_VERSION: JSON.stringify('0.0.0'), COOPANION_CHANNEL: JSON.stringify('github') },
   test: {
     setupFiles: ['tests/setup/jsdom-storage.ts'],
-    include: ['tests/**/*.test.{ts,js}', 'packages/cortico-provider-coo/tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,js}', 'packages/cortico-provider-coo/tests/**/*.test.ts', 'packages/cortico-bot-coo/tests/**/*.test.ts'],
     // edge-contract.test.ts uses node:test (run via `pnpm run test:edge`), not vitest.
     exclude: [...configDefaults.exclude, '**/tests/edge-contract.test.ts'],
     env: { CORTICO_LANGUAGE: 'zh' },

@@ -2,8 +2,7 @@ name: sync-upstream-edge
 
 # Periodically checks Pal-AI-Lab/Coopanion for new releases, merges the upstream
 # release tag into this repository's branch, runs the Edge verification gates
-# (typecheck:edge, test:edge, pack:edge), and — only if every gate passes —
-# pushes the updated branch + `edge-v<version>` tag and invokes release-edge.yml
+# (typecheck:edge, test:edge, pack:edge), and 鈥?only if every gate passes 鈥?# pushes the updated branch + `edge-v<version>` tag and invokes release-edge.yml
 # to build and publish installers automatically.
 on:
   schedule:
@@ -141,6 +140,7 @@ jobs:
             git commit -m "chore(edge): sync pnpm-lock.yaml after upstream merge"
           fi
           pnpm run typecheck:edge
+          pnpm run build:edge
           pnpm run test:edge
           pnpm run pack:edge
 
@@ -184,11 +184,11 @@ jobs:
           - Please resolve the merge conflict or failing Edge gate locally, then push \`${EDGE_TAG}\`.
           EOF
           )"
-          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+          EXISTING="$(gh issue list --repo "${{ github.repository }}" --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
           if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
+            gh issue comment "$EXISTING" --repo "${{ github.repository }}" --body "$BODY"
           else
-            gh issue create --title "$TITLE" --body "$BODY"
+            gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY"
           fi
 
   release:

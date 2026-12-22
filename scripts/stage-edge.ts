@@ -23,9 +23,11 @@ const LOCALES = ['zh-Hant', 'ja', 'ko', 'fr', 'de', 'es-419', 'pt-BR', 'it', 'ru
 
 export const CORTICO_EDGE_WHITELIST = [
   'src/core/types.ts',
+  'src/core/config.ts',
   'src/core/config-schema.ts',
   'src/core/language.ts',
   'src/core/util.ts',
+  'src/core/fs-busy.ts',
   'src/core/log-context.ts',
   'src/core/template.ts',
   'src/protocol/open-responses/tokens.ts',

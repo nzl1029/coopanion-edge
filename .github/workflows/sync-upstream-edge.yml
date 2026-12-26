@@ -94,18 +94,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/Pal-AI-Lab/Coopanion.git
-          git fetch upstream --tags
+          git fetch --no-tags --no-recurse-submodules upstream "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
           if ! git merge --no-edit "$UPSTREAM_TAG"; then
             UNMERGED="$(git diff --name-only --diff-filter=U)"
             NON_README="$(echo "$UNMERGED" | grep -vE '^(README.md|README_zh.md)$' || true)"
             if [ -n "$UNMERGED" ] && [ -z "$NON_README" ]; then
               echo "Auto-resolving README-only merge conflicts (keeping Edge READMEs):"
               echo "$UNMERGED"
-              if echo "$UNMERGED" | grep -qx 'README.md'; then
+              if printf '%s
+' "$UNMERGED" | grep -Fx 'README.md' >/dev/null; then
                 git checkout --ours README.md
                 git add README.md
               fi
-              if echo "$UNMERGED" | grep -qx 'README_zh.md'; then
+              if printf '%s
+' "$UNMERGED" | grep -Fx 'README_zh.md' >/dev/null; then
                 git rm -f README_zh.md
               fi
               git commit --no-edit

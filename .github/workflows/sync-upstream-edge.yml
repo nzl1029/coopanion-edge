@@ -101,13 +101,11 @@ jobs:
             if [ -n "$UNMERGED" ] && [ -z "$NON_README" ]; then
               echo "Auto-resolving README-only merge conflicts (keeping Edge READMEs):"
               echo "$UNMERGED"
-              if printf '%s
-' "$UNMERGED" | grep -Fx 'README.md' >/dev/null; then
+              if grep -Fx 'README.md' <<< "$UNMERGED" >/dev/null; then
                 git checkout --ours README.md
                 git add README.md
               fi
-              if printf '%s
-' "$UNMERGED" | grep -Fx 'README_zh.md' >/dev/null; then
+              if grep -Fx 'README_zh.md' <<< "$UNMERGED" >/dev/null; then
                 git rm -f README_zh.md
               fi
               git commit --no-edit
